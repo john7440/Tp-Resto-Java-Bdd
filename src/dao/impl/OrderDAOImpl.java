@@ -1,130 +1,108 @@
 package dao.impl;
 
-import java.sql.*;
-import dao.OrderDAO;
-import model.Order;
+import dao.OrderDao;
 import db.DatabaseConnection;
+import model.Order;
 import model.OrderDetail;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Types;
 
-public class OrderDAOImpl implements OrderDAO{
+public class OrderDAOImpl implements OrderDao {
+    @Override
+    public int saveOrder(Order order) throws SQLException {
+        String insertOrder = "INSERT INTO orders (order_number, total_price) VALUES (?, ?)";
+        String insertDetail = "INSERT INTO order_details (order_id, menu_number, appetizer_id, "
+                + "main_course_id, side_id, drink_id, dessert_id, menu_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
-	@Override
-	public int saveOrder(Order order) {
-		Connection connection = null;
-		PreparedStatement pstatementOrder = null;
-		PreparedStatement pstatementDetail = null;
-		int orderId = -1;
-		
-		try {
-			connection = DatabaseConnection.getConnection();
-			connection.setAutoCommit(false);
-			
-			String sqlOrder = "INSERT INTO orders (order_number, total_price) VALUES (?,?)";
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            connection.setAutoCommit(false);
+            int orderId;
+            try (PreparedStatement orderStatement = connection.prepareStatement(insertOrder, Statement.RETURN_GENERATED_KEYS);
+                 PreparedStatement detailStatement = connection.prepareStatement(insertDetail)) {
+                orderStatement.setInt(1, order.getOrderNumber());
+                orderStatement.setDouble(2, order.getTotalPrice());
+                if (orderStatement.executeUpdate() != 1) {
+                    throw new SQLException("La commande n'a pas été insérée.");
+                }
+                try (ResultSet generatedKeys = orderStatement.getGeneratedKeys()) {
+                    if (!generatedKeys.next()) {
+                        throw new SQLException("Identifiant de commande introuvable.");
+                    }
+                    orderId = generatedKeys.getInt(1);
+                }
 
-			pstatementOrder = connection.prepareStatement(sqlOrder, Statement.RETURN_GENERATED_KEYS);
-			pstatementOrder.setInt(1, order.getOrderNumber());
-			pstatementOrder.setDouble(2, order.getTotalPrice());
-			
-			int rowsAffected = pstatementOrder.executeUpdate();
-			
-			if (rowsAffected > 0 ) {
-				ResultSet generatedKeys = pstatementOrder.getGeneratedKeys();
-				if (generatedKeys.next()) {
-					orderId = generatedKeys.getInt(1);
-					order.setId(orderId);		
-				}
-				
-			 String sqlDetail = "INSERT INTO order_details (order_id, menu_number, appetizer_id," +
-					 				"main_course_id, side_id, drink_id, dessert_id, menu_total)" +
-					 				"VALUES (?,?,?,?,?,?,?,?)";
-			 
-			 pstatementDetail = connection.prepareStatement(sqlDetail);
-			 
-			 for (OrderDetail detail : order.getOrderDetails()) {
-				 pstatementDetail.setInt(1, orderId);
-				 pstatementDetail.setInt(2, detail.getMenuNumber());
-				 pstatementDetail.setObject(3, detail.getAppetizer() != null ? detail.getAppetizer().getId() : null);
-				 pstatementDetail.setObject(4, detail.getMainCourse() != null ? detail.getMainCourse().getId() : null);
-				 pstatementDetail.setObject(5, detail.getSide() != null ? detail.getSide().getId() : null);
-				 pstatementDetail.setObject(6, detail.getDrink() != null ? detail.getDrink().getId() : null);
-				 pstatementDetail.setObject(7, detail.getDessert() != null ? detail.getDessert().getId() : null);
-				 pstatementDetail.setDouble(8, detail.getMenuTotal());
-				 pstatementDetail.addBatch();
-             }
-             
-			 pstatementDetail.executeBatch();
-         }
-			 
-			connection.commit();
-			System.out.println("Commande enregistrée avec succès !");
-			
-			}catch (SQLException e) {
-				if (connection != null) {
-					try {
-						connection.rollback();
-						System.err.println("Transaction annulée: " + e.getMessage());
-						
-					} catch (SQLException ex) {
-	                    ex.printStackTrace();
-	                }
-				}
-			  e.printStackTrace();
-			} finally {
-				try {
-					if (pstatementDetail != null) pstatementDetail.close();
-					if (pstatementOrder != null) pstatementOrder.close();
-					if (connection != null) connection.setAutoCommit(true);
-					
-				} catch (SQLException e) {
-					e.printStackTrace();
-				}
-			}
-		
-		return orderId;
-		
-	}
+                for (OrderDetail detail : order.getOrderDetails()) {
+                    detailStatement.setInt(1, orderId);
+                    detailStatement.setInt(2, detail.getMenuNumber());
+                    detailStatement.setObject(3, detail.getAppetizer() == null ? null : detail.getAppetizer().getId(), Types.INTEGER);
+                    detailStatement.setObject(4, detail.getMainCourse() == null ? null : detail.getMainCourse().getId(), Types.INTEGER);
+                    detailStatement.setObject(5, detail.getSide() == null ? null : detail.getSide().getId(), Types.INTEGER);
+                    detailStatement.setObject(6, detail.getDrink() == null ? null : detail.getDrink().getId(), Types.INTEGER);
+                    detailStatement.setObject(7, detail.getDessert() == null ? null : detail.getDessert().getId(), Types.INTEGER);
+                    detailStatement.setDouble(8, detail.getMenuTotal());
+                    detailStatement.addBatch();
+                }
+                detailStatement.executeBatch();
+            } catch (SQLException e) {
+                rollback(connection, e);
+                throw e;
+            }
 
-	
-	@Override
-	public int getLastOrderNumber() {
-		String sql = "SELECT MAX(order_number) as last_order FROM orders";
-		
-		try (Connection connection = DatabaseConnection.getConnection();
-			 PreparedStatement statement = connection.prepareStatement(sql);
-			 ResultSet rs = statement.executeQuery()){
-			
-			if (rs.next()) {
-				return rs.getInt("last_order");
-			}
-		} catch (SQLException e) {
-			e.printStackTrace();
-		}
-		return 0;
-	}
+            try {
+                connection.commit();
+            } catch (SQLException e) {
+                rollback(connection, e);
+                throw e;
+            }
+            order.setId(orderId);
+            return orderId;
+        }
+    }
 
-	@Override
-	public Order getOrderById(int id) {
-		String sql = "SELECT * FROM orders WHERE id = ?";
-		
-		try (Connection connection = DatabaseConnection.getConnection();
-			 PreparedStatement statement = connection.prepareStatement(sql)){
-			
-			statement.setInt(1,id);
-			ResultSet rs = statement.executeQuery();
-			
-			if (rs.next()) {
-				Order order = new Order();
-                order.setId(rs.getInt("id"));
-                order.setOrderNumber(rs.getInt("order_number"));
-                order.setOrderDate(rs.getTimestamp("order_date"));
-                order.setTotalPrice(rs.getDouble("total_price"));
-                return order;
-			}
-		} catch (SQLException e){
-			e.printStackTrace();
-		}
-		return null;
-	}
+    private static void rollback(Connection connection, SQLException original) {
+        try {
+            connection.rollback();
+        } catch (SQLException failure) {
+            original.addSuppressed(failure);
+        }
+    }
 
+    @Override
+    public int getLastOrderNumber() throws SQLException {
+        String sql = "SELECT MAX(order_number) AS last_order FROM orders";
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql);
+             ResultSet rs = statement.executeQuery()) {
+            return rs.next() ? rs.getInt("last_order") : 0;
+        }
+    }
+
+    @Override
+    public Order getOrderById(int id) {
+        String sql = "SELECT * FROM orders WHERE id = ?";
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, id);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (rs.next()) {
+                    Order order = new Order();
+                    order.setId(rs.getInt("id"));
+                    order.setOrderNumber(rs.getInt("order_number"));
+                    order.setOrderDate(rs.getTimestamp("order_date"));
+                    order.setTotalPrice(rs.getDouble("total_price"));
+                    return order;
+                }
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return null;
+    }
 }

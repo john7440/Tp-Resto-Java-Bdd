@@ -1,56 +1,56 @@
-## Restaurant Java
+# Restaurant Java
 
-#### Présentation
-Application console Java permettant de prendre des commandes dans un restaurant.
-Le programme permet de choisir des menus (entrée, plat, accompagnement, boisson, dessert), de calculer le prix total, de sauvegarder la commande dans une base MariaDB via un pattern DAO, ainsi que dans un fichier order.txt
+Application console de prise de commandes. Les articles et leurs prix sont lus dans MariaDB, le programme calcule le total des menus et enregistre la commande avec ses détails. Un récapitulatif est ensuite ajouté à `order.txt` dans le répertoire de lancement.
 
-#### Fonctionnalités
-- Saisie du nombre de menus à commander
-- Choix de chaque élément du menu
-- Gestion des prix des articles (stockés en BDD)
-- Calcul du total pour chaque menu et le total général de chaque commande
-- Numérotation automatique des commandes (1,2,3,...)
-- Sauvergarde des commandes dans:
-  - la base de données
-  - un fichier texte order.txt
-- Possibilité de ne rien prendre pour chaque catégorie (options Aucun(e))
+## Prérequis
 
-#### Structure du projet
-- **src/**
-  - **main/**
-      - *MainMenu.java*: point d'entrée du programme, logique principale de saisie et affichage
-      - *Menus.java*: méthodes utilistaires pour poser les question et récupérer les choix (via la BDD)
-  - **model/**
-      - *MenuItem.java*: représente un article du menu (nom, catégorie, prix…)
-      - *Order.java*: une commande (numéro, date, total, liste de détails)
-      - *OrderDetail.java*: le détail d’un menu dans une commande (entrée, plat,... + total du menu)
-  - **dao/**
-      - *MenuItemDAO.java*: interface d’accès aux articles du menu
-      - *OrderDAO.java*: interface d’accès aux commandes
-  - **dao/impl/**
-      - *MenuItemDAOImpl.java*: implémentation JDBC de MenuItemDAO
-      - *OrderDAOImpl.java*: implémentation JDBC de OrderDAO (insert commande + détails, ...)
-  - **db/**
-      - *DatabaseConnection.java*: gestion de la connexion JDBC à MariaDB
-  
-  Un fichier order.txt est généré à la racine du projet pour conserver un récapitulatif texte des commandes
+- JDK 8 ou plus récent.
+- MariaDB en local et son client en ligne de commande.
+- [MariaDB Connector/J](https://mariadb.com/kb/en/about-mariadb-connector-j/) : placez le pilote dans `lib/mariadb-java-client.jar`.
 
-#### Prérequis
-- Java 8 (ou supérieur)
-- MariaDB installé et en cours d’exécution 
-- Un utilisateur MariaDB dédié à l’application (ici restaurant_user)
-- Driver JDBC MariaDB dans le classpath
+## Préparer une base de démonstration
 
-#### Exécution
-1. Cloner le projet ou copier les sources
-2. Créer la base de données et les tables
-3. Insérer les données de menu
-4. Configurer l'utilisateur MariaDB
-5. Compiler le projet
-6. Lancer le programme:
+Créez une base **vide et dédiée** (par exemple `restaurant_demo`) depuis une instance MariaDB locale. Le script [db/setup-demo.sql](db/setup-demo.sql) n'est pas une migration pour une base existante. Il crée les tables attendues par les DAO et ajoute des articles pour les cinq catégories, dont une option à 0 € dans chacune. Le relancer dans la même base de démonstration ne duplique pas le catalogue et ne remplace pas les prix existants.
 
-        java -cp "chemin/vers/classes:chemin/vers/mariadb-java-client.jar" main.MainMenu
+Depuis la racine, importez le script avec votre compte local autorisé à initialiser cette base :
 
-Le programme demande d’abord combien de menus sont souhaités, puis propose les choix pour chaque partie du menu. À la fin, le récapitulatif s’affiche en console et la commande est sauvegardée en base de données et dans order.txt
+```bash
+mariadb --host=127.0.0.1 --user=admin_local --password --default-character-set=utf8mb4 restaurant_demo --execute="SOURCE db/setup-demo.sql"
+```
 
-  
+Utilisez un compte applicatif distinct, limité à cette base de démonstration, avec les droits `SELECT` et `INSERT`. Renseignez les variables d'environnement suivantes dans le terminal ou les paramètres d'exécution de l'IDE :
+
+| Variable | Valeur |
+|---|---|
+| `RESTAURANT_DB_URL` | `jdbc:mariadb://127.0.0.1:3306/restaurant_demo` pour une instance locale standard |
+| `RESTAURANT_DB_USER` | Nom de votre compte applicatif local |
+| `RESTAURANT_DB_PASSWORD` | Mot de passe local de ce compte, fourni hors du dépôt |
+
+## Compiler et lancer
+
+Sous Linux ou macOS :
+
+```bash
+javac -encoding UTF-8 -d out $(find src -name '*.java')
+mkdir -p runtime
+cd runtime
+java -cp "../out:../lib/mariadb-java-client.jar" main.MainMenu
+```
+
+Sous Windows PowerShell :
+
+```powershell
+$sources = Get-ChildItem src -Recurse -Filter '*.java' | ForEach-Object FullName
+javac -encoding UTF-8 -d out $sources
+New-Item -ItemType Directory -Force runtime | Out-Null
+Set-Location runtime
+java -cp "../out;../lib/mariadb-java-client.jar" main.MainMenu
+```
+
+Le lancement depuis `runtime/` évite de modifier l'exemple `order.txt` suivi à la racine du dépôt.
+
+## Vérifier la démonstration
+
+Dans une base fraîche, saisissez `1` pour le nombre de menus, puis choisissez la première option dans chacune des cinq catégories. La commande doit totaliser **23 €** et produire une ligne dans `orders`, une ligne dans `order_details` et un récapitulatif dans `runtime/order.txt`. Les secondes options permettent d'omettre des éléments sans augmenter le total.
+
+La numérotation est prévue pour lancer les commandes depuis une seule console de démonstration. La base et le récapitulatif local ne constituent pas une configuration de production.

@@ -2,9 +2,11 @@ package dao;
 
 import model.Order;
 
-public interface OrderDAO {
-	int saveOrder(Order order);
-	int getLastOrderNumber();
+import java.sql.SQLException;
+
+public interface OrderDao {
+	int saveOrder(Order order) throws SQLException;
+	int getLastOrderNumber() throws SQLException;
 	Order getOrderById(int id);
 
 }
